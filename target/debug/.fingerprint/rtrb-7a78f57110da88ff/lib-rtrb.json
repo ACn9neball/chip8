@@ -1,0 +1,1 @@
+{"rustc":1625334936438085654,"features":"[\"default\", \"std\"]","declared_features":"[\"default\", \"std\"]","target":5587079638477664952,"profile":2241668132362809309,"path":2352821078491609630,"deps":[],"local":[{"CheckDepInfo":{"dep_info":"debug/.fingerprint/rtrb-7a78f57110da88ff/dep-lib-rtrb","checksum":false}}],"rustflags":[],"config":9396254390672932401,"compile_kind":0}

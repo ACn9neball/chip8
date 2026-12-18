@@ -1,6 +1,10 @@
 use minifb::{Key, Scale, Window, WindowOptions};
 use rand::random_range;
-use std::fs::read;
+use rodio::{DeviceSinkBuilder, Player, Source, source::SineWave};
+use std::{
+    env::{self},
+    fs::read,
+};
 
 const FONTSET: [u8; 80] = [
     0xF0, 0x90, 0x90, 0x90, 0xF0, // 0
@@ -249,8 +253,18 @@ impl Emulator {
 }
 
 fn main() {
+    let handle = DeviceSinkBuilder::open_default_sink().expect("open default audio stream");
+    let player = Player::connect_new(&handle.mixer());
+    let source = SineWave::new(440.0).amplify(0.20);
+    player.append(source);
+    player.pause();
+
     let mut game = Emulator::new();
-    game.load_rom("IBM Logo.ch8");
+    let args: Vec<String> = env::args().collect();
+    if args.len() < 2 {
+        panic!("Usage: chip8 <filename>")
+    }
+    game.load_rom(&args[1]);
 
     let opts = WindowOptions {
         scale: Scale::X8,
@@ -291,7 +305,10 @@ fn main() {
         }
 
         if game.sound_timer > 0 {
+            player.play();
             game.sound_timer -= 1;
+        } else {
+            player.pause();
         }
 
         for i in 0..2048 {
