@@ -1,4 +1,5 @@
 use minifb::{Key, Scale, Window, WindowOptions};
+use rand::random_range;
 use std::fs::read;
 
 const FONTSET: [u8; 80] = [
@@ -146,7 +147,7 @@ impl Emulator {
             }
             (0x8, _, _, 4) => {
                 let (sum, did_overflow) =
-                    self.v[nibbles.1 as usize].overflowing_sub(self.v[nibbles.2 as usize]);
+                    self.v[nibbles.1 as usize].overflowing_add(self.v[nibbles.2 as usize]);
                 self.v[nibbles.1 as usize] = sum;
                 if did_overflow {
                     self.v[0xF] = 1;
@@ -185,6 +186,63 @@ impl Emulator {
                 self.v[0xF] = msb;
             }
             (0x8, _, _, _) => println!("Failed"),
+            (0xB, _, _, _) => self.pc = last_three_nibbles(opticode) + (self.v[0x0] as u16),
+            (0xC, _, _, _) => {
+                let random: u8 = random_range(0x0..=0xFF);
+                self.v[nibbles.1 as usize] = random & last_two_nibbles(opticode);
+            }
+            (0xE, _, 0x9, 0xE) => {
+                let keyid = self.v[nibbles.1 as usize] & 0x0F;
+                if self.keypad[keyid as usize] {
+                    self.pc += 2;
+                }
+            }
+            (0xE, _, 0xA, 0x1) => {
+                let keyid = self.v[nibbles.1 as usize] & 0x0F;
+                if !self.keypad[keyid as usize] {
+                    self.pc += 2;
+                }
+            }
+            (0xF, _, 0x0, 0x7) => self.v[nibbles.1 as usize] = self.delay_timer,
+            (0xF, _, 0x1, 0x5) => self.delay_timer = self.v[nibbles.1 as usize],
+            (0xF, _, 0x1, 0x8) => self.sound_timer = self.v[nibbles.1 as usize],
+            (0xF, _, 0x0, 0xA) => {
+                let mut found = false;
+                for i in 0..16 {
+                    if self.keypad[i] {
+                        found = true;
+                        self.v[nibbles.1 as usize] = (i & 0x0F) as u8;
+                        break;
+                    }
+                }
+                if !found {
+                    self.pc -= 2;
+                }
+            }
+            (0xF, _, 0x1, 0xE) => self.i = self.i.wrapping_add(self.v[nibbles.1 as usize] as u16),
+            (0xF, _, 0x2, 0x9) => {
+                let digit = self.v[nibbles.1 as usize] & 0x0F;
+                self.i = (digit as u16) * 5 + 0x050;
+            }
+            (0xF, _, 0x3, 0x3) => {
+                let number = self.v[nibbles.1 as usize];
+                let hundred: u8 = number / 100;
+                let ten: u8 = (number - (hundred * 100)) / 10;
+                let single = number - (hundred * 100) - (ten * 10);
+                self.memory[self.i as usize] = hundred;
+                self.memory[self.i as usize + 1] = ten;
+                self.memory[self.i as usize + 2] = single;
+            }
+            (0xF, _, 0x5, 0x5) => {
+                for i in 0..=nibbles.1 {
+                    self.memory[(self.i + i as u16) as usize] = self.v[i as usize];
+                }
+            }
+            (0xF, _, 0x6, 0x5) => {
+                for i in 0..=nibbles.1 {
+                    self.v[i as usize] = self.memory[(self.i + i as u16) as usize];
+                }
+            }
             (_, _, _, _) => println!("Failed"),
         }
     }
@@ -223,9 +281,19 @@ fn main() {
         game.keypad[0xD] = window.is_key_down(Key::R);
         game.keypad[0xE] = window.is_key_down(Key::F);
         game.keypad[0xF] = window.is_key_down(Key::V);
+
         for _ in 0..9 {
             game.cycle();
         }
+
+        if game.delay_timer > 0 {
+            game.delay_timer -= 1;
+        }
+
+        if game.sound_timer > 0 {
+            game.sound_timer -= 1;
+        }
+
         for i in 0..2048 {
             if game.display[i] {
                 buffer[i] = 0xFFFFFF;
@@ -233,6 +301,7 @@ fn main() {
                 buffer[i] = 0x000000;
             }
         }
+
         window
             .update_with_buffer(&buffer, BUFFER_WIDTH, BUFFER_HEIGHT)
             .unwrap();
