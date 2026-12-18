@@ -75,14 +75,14 @@ impl Emulator {
         self.pc += 2;
         let nibbles = individul_nibble(opticode);
         match nibbles {
-            (0x0, 0x0, 0xE, 0x0) => self.display = [false; 2048],
-            (0x1, _, _, _) => self.pc = last_three_nibbles(opticode),
-            (0x6, _, _, _) => self.v[nibbles.1 as usize] = last_two_nibbles(opticode),
+            (0x0, 0x0, 0xE, 0x0) => self.display = [false; 2048], // Clears screen
+            (0x1, _, _, _) => self.pc = last_three_nibbles(opticode), // Jump to address NNN
+            (0x6, _, _, _) => self.v[nibbles.1 as usize] = last_two_nibbles(opticode), // Set the register VX to NN
             (0x7, _, _, _) => {
                 let v = self.v[nibbles.1 as usize];
                 self.v[nibbles.1 as usize] = v.wrapping_add(low_byte);
-            }
-            (0xA, _, _, _) => self.i = last_three_nibbles(opticode),
+            } // Add NN to VX and wrapped
+            (0xA, _, _, _) => self.i = last_three_nibbles(opticode), // Set index register i to NNN
             (0xD, _, _, _) => {
                 let start_x: usize = (self.v[nibbles.1 as usize] % (BUFFER_WIDTH as u8)) as usize;
                 let start_y: usize = (self.v[nibbles.2 as usize] % (BUFFER_HEIGHT as u8)) as usize;
@@ -104,7 +104,87 @@ impl Emulator {
                         }
                     }
                 }
+            } // Draw sprite with collisions
+            (0x2, _, _, _) => {
+                self.stack[self.sp as usize] = self.pc;
+                self.sp += 1;
+                self.pc = last_three_nibbles(opticode);
+            } // Call subroutine
+            (0x0, 0x0, 0xE, 0xE) => {
+                self.sp -= 1;
+                self.pc = self.stack[self.sp as usize];
+            } // Return from subroutine
+            (0x3, _, _, _) => {
+                if self.v[nibbles.1 as usize] == last_two_nibbles(opticode) {
+                    self.pc += 2;
+                }
+            } // Skipping next instruction
+            (0x4, _, _, _) => {
+                if self.v[nibbles.1 as usize] != last_two_nibbles(opticode) {
+                    self.pc += 2;
+                }
+            } // Skipping next instruction
+            (0x5, _, _, 0x0) => {
+                if self.v[nibbles.1 as usize] == self.v[nibbles.2 as usize] {
+                    self.pc += 2;
+                }
+            } // Skipping next instruction
+            (0x9, _, _, 0x0) => {
+                if self.v[nibbles.1 as usize] != self.v[nibbles.2 as usize] {
+                    self.pc += 2;
+                }
+            } // Skipping next instruction
+            (0x8, _, _, 0) => self.v[nibbles.1 as usize] = self.v[nibbles.2 as usize],
+            (0x8, _, _, 1) => {
+                self.v[nibbles.1 as usize] = self.v[nibbles.1 as usize] | self.v[nibbles.2 as usize]
             }
+            (0x8, _, _, 2) => {
+                self.v[nibbles.1 as usize] = self.v[nibbles.1 as usize] & self.v[nibbles.2 as usize]
+            }
+            (0x8, _, _, 3) => {
+                self.v[nibbles.1 as usize] = self.v[nibbles.1 as usize] ^ self.v[nibbles.2 as usize]
+            }
+            (0x8, _, _, 4) => {
+                let (sum, did_overflow) =
+                    self.v[nibbles.1 as usize].overflowing_sub(self.v[nibbles.2 as usize]);
+                self.v[nibbles.1 as usize] = sum;
+                if did_overflow {
+                    self.v[0xF] = 1;
+                } else {
+                    self.v[0xF] = 0;
+                }
+            }
+            (0x8, _, _, 5) => {
+                let (diff, did_overflow) =
+                    self.v[nibbles.1 as usize].overflowing_sub(self.v[nibbles.2 as usize]);
+                self.v[nibbles.1 as usize] = diff;
+                if did_overflow {
+                    self.v[0xF] = 0;
+                } else {
+                    self.v[0xF] = 1;
+                }
+            }
+            (0x8, _, _, 6) => {
+                let lsb = self.v[nibbles.1 as usize] & 0x01;
+                self.v[nibbles.1 as usize] >>= 1;
+                self.v[0xF] = lsb;
+            }
+            (0x8, _, _, 7) => {
+                let (diff, did_overflow) =
+                    self.v[nibbles.2 as usize].overflowing_sub(self.v[nibbles.1 as usize]);
+                self.v[nibbles.1 as usize] = diff;
+                if did_overflow {
+                    self.v[0xF] = 0;
+                } else {
+                    self.v[0xF] = 1;
+                }
+            }
+            (0x8, _, _, 0xE) => {
+                let msb = (self.v[nibbles.1 as usize] & 0x80) >> 7;
+                self.v[nibbles.1 as usize] <<= 1;
+                self.v[0xF] = msb;
+            }
+            (0x8, _, _, _) => println!("Failed"),
             (_, _, _, _) => println!("Failed"),
         }
     }
@@ -127,23 +207,23 @@ fn main() {
         .update_with_buffer(&buffer, BUFFER_WIDTH, BUFFER_HEIGHT)
         .unwrap();
     while window.is_open() && !window.is_key_down(Key::Escape) {
+        game.keypad[0x0] = window.is_key_down(Key::X);
+        game.keypad[0x1] = window.is_key_down(Key::Key1);
+        game.keypad[0x2] = window.is_key_down(Key::Key2);
+        game.keypad[0x3] = window.is_key_down(Key::Key3);
+        game.keypad[0x4] = window.is_key_down(Key::Q);
+        game.keypad[0x5] = window.is_key_down(Key::W);
+        game.keypad[0x6] = window.is_key_down(Key::E);
+        game.keypad[0x7] = window.is_key_down(Key::A);
+        game.keypad[0x8] = window.is_key_down(Key::S);
+        game.keypad[0x9] = window.is_key_down(Key::D);
+        game.keypad[0xA] = window.is_key_down(Key::Z);
+        game.keypad[0xB] = window.is_key_down(Key::C);
+        game.keypad[0xC] = window.is_key_down(Key::Key4);
+        game.keypad[0xD] = window.is_key_down(Key::R);
+        game.keypad[0xE] = window.is_key_down(Key::F);
+        game.keypad[0xF] = window.is_key_down(Key::V);
         for _ in 0..9 {
-            game.keypad[0x0] = window.is_key_down(Key::X);
-            game.keypad[0x1] = window.is_key_down(Key::Key1);
-            game.keypad[0x2] = window.is_key_down(Key::Key2);
-            game.keypad[0x3] = window.is_key_down(Key::Key3);
-            game.keypad[0x4] = window.is_key_down(Key::Q);
-            game.keypad[0x5] = window.is_key_down(Key::W);
-            game.keypad[0x6] = window.is_key_down(Key::E);
-            game.keypad[0x7] = window.is_key_down(Key::A);
-            game.keypad[0x8] = window.is_key_down(Key::S);
-            game.keypad[0x9] = window.is_key_down(Key::D);
-            game.keypad[0xA] = window.is_key_down(Key::Z);
-            game.keypad[0xB] = window.is_key_down(Key::C);
-            game.keypad[0xC] = window.is_key_down(Key::Key4);
-            game.keypad[0xD] = window.is_key_down(Key::R);
-            game.keypad[0xE] = window.is_key_down(Key::F);
-            game.keypad[0xF] = window.is_key_down(Key::V);
             game.cycle();
         }
         for i in 0..2048 {
