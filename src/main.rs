@@ -1,3 +1,4 @@
+use minifb::{Key, Scale, Window, WindowOptions};
 use std::fs::read;
 
 const FONTSET: [u8; 80] = [
@@ -18,6 +19,8 @@ const FONTSET: [u8; 80] = [
     0xF0, 0x80, 0xF0, 0x80, 0xF0, // E
     0xF0, 0x80, 0xF0, 0x80, 0x80, // F
 ];
+const BUFFER_WIDTH: usize = 64;
+const BUFFER_HEIGHT: usize = 32;
 
 struct Emulator {
     memory: [u8; 4096],    // RAM
@@ -81,8 +84,8 @@ impl Emulator {
             }
             (0xA, _, _, _) => self.i = last_three_nibbles(opticode),
             (0xD, _, _, _) => {
-                let start_x: usize = (self.v[nibbles.1 as usize] % 64) as usize;
-                let start_y: usize = (self.v[nibbles.2 as usize] % 32) as usize;
+                let start_x: usize = (self.v[nibbles.1 as usize] % (BUFFER_WIDTH as u8)) as usize;
+                let start_y: usize = (self.v[nibbles.2 as usize] % (BUFFER_HEIGHT as u8)) as usize;
                 self.v[0xF] = 0;
                 for row in 0..nibbles.3 {
                     let sprite_byte = self.memory[(self.i as usize) + row as usize];
@@ -90,9 +93,9 @@ impl Emulator {
                     for col in 0..8 {
                         let screen_x = start_x + col;
                         let screen_y = start_y + (row as usize);
-                        if screen_x < 64 && screen_y < 32 {
+                        if screen_x < BUFFER_WIDTH && screen_y < BUFFER_HEIGHT {
                             if read_bits[col] == true {
-                                let idx: usize = screen_y * 64 + screen_x;
+                                let idx: usize = screen_y * BUFFER_WIDTH + screen_x;
                                 if self.display[idx] {
                                     self.v[0xF] = 1;
                                 }
@@ -110,19 +113,49 @@ impl Emulator {
 fn main() {
     let mut game = Emulator::new();
     game.load_rom("IBM Logo.ch8");
-    for _ in 0..30 {
-        game.cycle();
-    }
 
-    for y in 0..32 {
-        for x in 0..64 {
-            if game.display[y * 64 + x] {
-                print!("#");
+    let opts = WindowOptions {
+        scale: Scale::X8,
+        ..WindowOptions::default()
+    };
+    let mut window: Window =
+        Window::new("Chip8 Emulator", BUFFER_WIDTH, BUFFER_HEIGHT, opts).unwrap();
+    window.set_target_fps(60);
+    let mut buffer = [0u32; 2048];
+
+    window
+        .update_with_buffer(&buffer, BUFFER_WIDTH, BUFFER_HEIGHT)
+        .unwrap();
+    while window.is_open() && !window.is_key_down(Key::Escape) {
+        for _ in 0..9 {
+            game.keypad[0x0] = window.is_key_down(Key::X);
+            game.keypad[0x1] = window.is_key_down(Key::Key1);
+            game.keypad[0x2] = window.is_key_down(Key::Key2);
+            game.keypad[0x3] = window.is_key_down(Key::Key3);
+            game.keypad[0x4] = window.is_key_down(Key::Q);
+            game.keypad[0x5] = window.is_key_down(Key::W);
+            game.keypad[0x6] = window.is_key_down(Key::E);
+            game.keypad[0x7] = window.is_key_down(Key::A);
+            game.keypad[0x8] = window.is_key_down(Key::S);
+            game.keypad[0x9] = window.is_key_down(Key::D);
+            game.keypad[0xA] = window.is_key_down(Key::Z);
+            game.keypad[0xB] = window.is_key_down(Key::C);
+            game.keypad[0xC] = window.is_key_down(Key::Key4);
+            game.keypad[0xD] = window.is_key_down(Key::R);
+            game.keypad[0xE] = window.is_key_down(Key::F);
+            game.keypad[0xF] = window.is_key_down(Key::V);
+            game.cycle();
+        }
+        for i in 0..2048 {
+            if game.display[i] {
+                buffer[i] = 0xFFFFFF;
             } else {
-                print!(" ");
+                buffer[i] = 0x000000;
             }
         }
-        println!()
+        window
+            .update_with_buffer(&buffer, BUFFER_WIDTH, BUFFER_HEIGHT)
+            .unwrap();
     }
 }
 
